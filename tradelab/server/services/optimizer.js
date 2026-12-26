@@ -26,5 +26,5 @@ export function optimize(series, riskLevel = 'medium', tries = 5000) {
     if (!calm || risk < calm.risk) calm = mix;
     if (risk <= LIMIT[riskLevel] && (!best || mix.score > best.score)) best = mix;
   }
-  return best ?? calm; // if no mix is calm enough, show the calmest one
+  return { ...(best ?? calm), withinLimit: Boolean(best), riskLimit: LIMIT[riskLevel], riskLevel };
 }

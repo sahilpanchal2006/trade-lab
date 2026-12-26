@@ -1,25 +1,22 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api, rupees } from '../api.js';
+import { ErrorNotice, Empty } from './UI.jsx';
 
 export default function TradeList({ trades, prices, onDone }) {
-  if (!trades.length) return <p className="text-sm">No trades yet. Your first trade will show here.</p>;
-  const close = async (id) => { await api(`/trades/${id}/close`, 'POST').catch(() => {}); onDone(); };
-  return (
-    <table className="w-full text-left text-sm">
-      <thead><tr className="border-b border-current/20"><th className="py-1">Stock</th><th>Shares</th><th>Entry</th><th>Stop-loss</th><th>Result</th><th /></tr></thead>
-      <tbody>
-        {trades.slice(0, 6).map((t) => {
-          const open = t.status === 'open';
-          const result = open ? ((prices[t.symbol]?.close ?? t.entry) - t.entry) * t.qty : t.netProfit;
-          return (
-            <tr key={t._id} className="border-b border-current/10 tabular-nums">
-              <td className="py-2">{t.symbol}</td><td>{t.qty}{t.leverage > 1 && ` (${t.leverage}x)`}</td>
-              <td>{rupees(t.entry, 2)}</td><td>{t.stopLoss ? rupees(t.stopLoss, 2) : 'None'}</td>
-              <td className={result >= 0 ? 'text-emerald-600' : 'text-red-500'}>{rupees(result, 2)}</td>
-              <td>{open ? <button onClick={() => close(t._id)} className="underline">Sell</button> : `Closed by ${t.closedBy}`}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
+  const { t } = useTranslation();
+  const [pending, setPending] = useState(''), [error, setError] = useState('');
+  if (!trades.length) return <Empty>{t('noTrades')}</Empty>;
+  return <><ErrorNotice error={error} /><div className="table-scroll"><table><thead><tr>{['stock', 'qty', 'entry', 'stopLoss', 'profitLoss', 'actions'].map((key) => <th key={key}>{t(key)}</th>)}</tr></thead><tbody>
+    {trades.slice(0, 30).map((trade) => {
+      const open = trade.status === 'open';
+      const result = open ? ((prices[trade.symbol]?.close ?? trade.entry) - trade.entry) * trade.qty : trade.netProfit;
+      return <tr key={trade._id}><td><b>{trade.symbol}</b><small className="block muted">{t(trade.product)}</small></td><td>{trade.qty}{trade.leverage > 1 && ` (${trade.leverage}x)`}</td>
+        <td>{rupees(trade.entry, 2)}</td><td>{trade.stopLoss ? rupees(trade.stopLoss, 2) : t('none')}</td>
+        <td className={result >= 0 ? 'gain' : 'danger'}>{rupees(result, 2)}<small className="block muted">{t(open ? 'unrealized' : 'afterCharges')}</small></td>
+        <td>{open ? <button disabled={pending === trade._id} className="text-button" onClick={async () => {
+          setPending(trade._id); setError('');
+          try { await api(`/trades/${trade._id}/close`, 'POST'); await onDone(); } catch (err) { setError(err.message); } finally { setPending(''); }
+        }}>{pending === trade._id ? t('saving') : t('sell')}</button> : t(`closedBy.${trade.closedBy}`)}</td></tr>;
+    })}</tbody></table></div></>;
 }

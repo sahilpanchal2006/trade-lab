@@ -23,3 +23,8 @@ logs/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local QA and runtime data
+/tmp/
+.data/
+test-output/

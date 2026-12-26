@@ -1,0 +1,13 @@
+{
+  "name": "trade-lab-workspace",
+  "private": true,
+  "scripts": {
+    "setup": "npm run setup --prefix tradelab",
+    "dev": "npm run dev --prefix tradelab",
+    "demo": "npm run demo --prefix tradelab",
+    "test": "npm test --prefix tradelab",
+    "test:smoke": "node scripts/smoke.mjs",
+    "build": "npm run build --prefix tradelab",
+    "start": "npm start --prefix tradelab"
+  }
+}

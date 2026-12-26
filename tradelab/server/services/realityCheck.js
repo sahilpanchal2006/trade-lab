@@ -4,7 +4,7 @@ const colour = (needed, normal) =>
   needed <= normal ? 'green' : needed <= 3 * normal ? 'amber' : 'red';
 
 // money and profit in rupees, dailyMove in percent
-export function realityCheck({ money, profit, price = 500, dailyMove = 2, days = 20, years = 5 }) {
+export function realityCheck({ money, profit, price = 500, dailyMove = 2, days = 20, years = 5, maxRiskPct = 2 }) {
   const qty = Math.floor(money / price);
   if (qty < 1) return { error: 'This share costs more than your money' };
 
@@ -13,7 +13,7 @@ export function realityCheck({ money, profit, price = 500, dailyMove = 2, days =
     const needed = (sellAt / price - 1) * 100;
     const stopLoss = price * (1 - stopPct / 100);
     const target = price * (1 + targetPct / 100);
-    const safe = safeQty(product, price, stopLoss, money * riskPct / 100, money);
+    const safe = safeQty(product, price, stopLoss, money * Math.min(riskPct, maxRiskPct) / 100, money);
     return {
       sellAt, needed, normal, colour: colour(needed, normal),
       plan: { entry: price, stopLoss, target, qty: safe,

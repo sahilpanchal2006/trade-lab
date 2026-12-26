@@ -4,14 +4,19 @@ import jwt from 'jsonwebtoken';
 import { rateLimit } from 'express-rate-limit';
 import User from '../models/User.js';
 import { protect } from '../middleware/auth.js';
+import { z } from 'zod';
+import { riskProfile } from '../services/planning.js';
 
 const router = Router();
 const MODES = ['beginner', 'expert'];
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30 });
 
-const publicUser = (u) => ({
+export const publicUser = (u) => ({
   id: u._id, name: u.name, email: u.email, mode: u.mode,
   virtualCash: u.virtualCash, practiceTrades: u.practiceTrades,
+  riskLevel: u.riskLevel, riskScore: u.riskScore, role: u.role,
+  language: u.language, watchlist: u.watchlist, dailyTradeCount: u.dailyTradeCount,
+  tradeDay: u.tradeDay, recentLossAt: u.recentLossAt,
 });
 
 function sendLogin(res, user, status = 200) {
@@ -26,7 +31,11 @@ function sendLogin(res, user, status = 200) {
 }
 
 router.post('/register', limiter, async (req, res) => {
-  const { name, email, password, mode } = req.body ?? {};
+  const { name, email, password, mode, language } = z.object({
+    name: z.string().trim().min(1).max(80), email: z.email().max(254),
+    password: z.string().min(8).max(128), mode: z.enum(MODES).default('beginner'),
+    language: z.enum(['en', 'hi', 'gu']).default('en'),
+  }).parse(req.body);
   if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string'
       || !name.trim() || !email.includes('@') || password.length < 8) {
     return res.status(400).json({ message: 'Enter a name, an email and 8 or more characters' });
@@ -36,7 +45,7 @@ router.post('/register', limiter, async (req, res) => {
     return res.status(409).json({ message: 'This email is already registered' });
   }
   const user = await User.create({
-    name, email, mode: start,
+    name, email, mode: start, language,
     password: await bcrypt.hash(password, 12),
     virtualCash: start === 'expert' ? 100000 : 10000,
   });
@@ -44,7 +53,9 @@ router.post('/register', limiter, async (req, res) => {
 });
 
 router.post('/login', limiter, async (req, res) => {
-  const { email, password, mode } = req.body ?? {};
+  const { email, password, mode } = z.object({
+    email: z.email().max(254), password: z.string().min(1).max(128), mode: z.enum(MODES).optional(),
+  }).parse(req.body);
   if (typeof email !== 'string' || typeof password !== 'string') {
     return res.status(400).json({ message: 'Enter email and password' });
   }
@@ -70,5 +81,25 @@ router.patch('/mode', protect, async (req, res) => {
 });
 
 router.post('/logout', (req, res) => res.clearCookie('token').json({ ok: true }));
+
+router.patch('/preferences', protect, async (req, res) => {
+  const settings = z.object({
+    language: z.enum(['en', 'hi', 'gu']).optional(),
+    watchlist: z.array(z.string().min(1).max(40)).max(30).optional(),
+  }).strict().parse(req.body);
+  if (settings.watchlist && req.user.mode === 'beginner' && settings.watchlist.length > 1) {
+    return res.status(403).json({ message: 'Beginner Mode uses one practice stock' });
+  }
+  Object.assign(req.user, settings);
+  await req.user.save();
+  res.json({ user: publicUser(req.user) });
+});
+router.post('/risk-quiz', protect, async (req, res) => {
+  const { answers } = z.object({ answers: z.array(z.number().int().min(1).max(3)).length(5) }).parse(req.body);
+  const profile = riskProfile(answers);
+  req.user.riskAnswers = answers; req.user.riskScore = profile.score; req.user.riskLevel = profile.riskLevel;
+  await req.user.save();
+  res.json({ user: publicUser(req.user), ...profile });
+});
 
 export default router;

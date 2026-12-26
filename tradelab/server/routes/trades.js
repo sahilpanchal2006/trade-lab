@@ -1,60 +1,37 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import Trade from '../models/Trade.js';
-import User from '../models/User.js';
 import { protect } from '../middleware/auth.js';
-import { price } from '../services/replay.js';
-import { closeTrade } from '../services/trades.js';
+import { price, history } from '../services/replay.js';
+import { closeTrade, openTrade } from '../services/trades.js';
 
 const router = Router();
 router.use(protect);
-
-router.get('/', async (req, res) => {
-  res.json(await Trade.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(100));
+const optionalPrice = z.preprocess((value) => value === '' || value == null ? undefined : value, z.coerce.number().positive().max(1e9).optional());
+const orderSchema = z.object({
+  symbol: z.string().min(1).max(40), product: z.enum(['intraday', 'delivery']).default('intraday'),
+  qty: z.coerce.number().int().min(1).max(1000000), leverage: z.coerce.number().int().min(1).max(5).default(1),
+  stopLoss: optionalPrice, target: optionalPrice, note: z.string().trim().max(500).default(''),
 });
-
+router.get('/', async (req, res) => res.json(await Trade.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(500)));
 router.post('/', async (req, res) => {
-  const { symbol, product = 'intraday', note } = req.body ?? {};
-  const qty = Number(req.body?.qty);
-  const leverage = Number(req.body?.leverage ?? 1);
-  const stopLoss = Number(req.body?.stopLoss) || undefined;
-  const target = Number(req.body?.target) || undefined;
-  const entry = price(symbol);
-  const fail = (message, code = 400) => res.status(code).json({ message });
-
-  if (!entry) return fail('Unknown stock', 404);
-  if (!['intraday', 'delivery'].includes(product)) return fail('Unknown product');
-  if (!Number.isInteger(qty) || qty < 1) return fail('Enter a whole number of shares');
-
-  // Mode rules are checked here on the server, not only in React
-  if (req.user.mode === 'beginner') {
-    if (!stopLoss) return fail('Beginner Mode needs a stop-loss');
-    if (leverage !== 1) return fail('Margin is off in Beginner Mode', 403);
-  }
-  if (![1, 2, 3, 4, 5].includes(leverage)) return fail('Margin must be 1 to 5');
-  if (product === 'delivery' && leverage !== 1) return fail('Margin is only for intraday');
-  if (stopLoss && stopLoss >= entry) return fail('Stop-loss must be below the entry price');
-  if (target && target <= entry) return fail('Target must be above the entry price');
-
-  // Take the cash only if enough is left, in one safe step
-  const blocked = Math.round((entry * qty / leverage) * 100) / 100;
-  const paid = await User.updateOne(
-    { _id: req.user._id, virtualCash: { $gte: blocked } },
-    { $inc: { virtualCash: -blocked } });
-  if (!paid.modifiedCount) return fail('Not enough virtual cash');
-
-  const trade = await Trade.create({
-    user: req.user._id, symbol, product, qty, leverage, entry,
-    stopLoss, target, blocked, note, mode: req.user.mode,
-  });
-  res.status(201).json({ trade, warning: stopLoss ? null : 'This trade has no stop-loss' });
+  const order = orderSchema.parse(req.body);
+  const result = await openTrade(req.user._id, { ...order, entry: price(order.symbol), replayEntryDate: history(order.symbol).at(-1)?.date });
+  req.app.get('io')?.to(`user:${req.user._id}`).emit('account-updated');
+  res.status(201).json(result);
 });
-
 router.post('/:id/close', async (req, res) => {
   const trade = await Trade.findOne({ _id: req.params.id, user: req.user._id, status: 'open' });
   if (!trade) return res.status(404).json({ message: 'Open trade not found' });
-  const closed = await closeTrade(trade._id, price(trade.symbol), 'user');
+  const closed = await closeTrade(trade._id, price(trade.symbol), 'user', req.user._id);
   if (!closed) return res.status(409).json({ message: 'This trade is already closed' });
+  req.app.get('io')?.to(`user:${req.user._id}`).emit('account-updated');
   res.json(closed);
 });
-
+router.patch('/:id/diary', async (req, res) => {
+  const data = z.object({ learned: z.string().trim().max(1000) }).parse(req.body);
+  const trade = await Trade.findOneAndUpdate({ _id: req.params.id, user: req.user._id, status: 'closed' }, data, { returnDocument: 'after', runValidators: true });
+  if (!trade) return res.status(404).json({ message: 'Closed trade not found' });
+  res.json(trade);
+});
 export default router;

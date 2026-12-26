@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { CandlestickSeries, LineSeries, createChart } from 'lightweight-charts';
 
-const bar = (c) => ({ time: c.date, open: c.open, high: c.high, low: c.low, close: c.close });
+const time = (date) => date.includes('T') ? Math.floor(Date.parse(date) / 1000) : date;
+const bar = (c) => ({ time: time(c.date), open: c.open, high: c.high, low: c.low, close: c.close });
+const EMPTY = [];
 
 // lines: [{ price, color, title }]   averages: [{ data, color }]
-export default function PriceChart({ candles, live, lines = [], averages = [], dark = false, height = 300 }) {
+export default function PriceChart({ candles, live, lines = EMPTY, averages = EMPTY, dark = false, height = 300 }) {
   const box = useRef(null);
   const main = useRef(null);
   const last = useRef('');
@@ -24,7 +26,7 @@ export default function PriceChart({ candles, live, lines = [], averages = [], d
     lines.forEach((l) => main.current.createPriceLine({ ...l, lineWidth: 2, axisLabelVisible: true }));
     averages.forEach((a) => {
       const line = chart.addSeries(LineSeries, { color: a.color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
-      line.setData(candles.flatMap((c, i) => (a.data[i] == null ? [] : [{ time: c.date, value: a.data[i] }])));
+      line.setData(candles.flatMap((c, i) => (a.data[i] == null ? [] : [{ time: time(c.date), value: a.data[i] }])));
     });
     chart.timeScale().setVisibleLogicalRange({ from: candles.length - 90, to: candles.length + 3 });
     return () => { chart.remove(); main.current = null; };

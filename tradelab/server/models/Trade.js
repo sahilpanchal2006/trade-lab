@@ -13,8 +13,11 @@ const tradeSchema = new mongoose.Schema({
   exit: Number,
   charges: Number,
   netProfit: Number,
-  closedBy: { type: String, enum: ['user', 'stop-loss', 'target'] },
+  closedBy: { type: String, enum: ['user', 'stop-loss', 'target', 'session-end', 'margin'] },
+  closedAt: Date,
+  replayEntryDate: String,
   note: String, // trade diary
+  learned: { type: String, default: '', maxlength: 1000 },
   mode: { type: String, enum: ['beginner', 'expert'] },
   status: { type: String, enum: ['open', 'closed'], default: 'open', index: true },
 }, { timestamps: true });
